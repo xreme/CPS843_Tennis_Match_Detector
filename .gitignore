@@ -6,6 +6,15 @@ dist/
 wheels/
 *.egg-info
 
+# Mac files
+.DS_Store
+
+# Videos
+*.mp4
+
 # Virtual environments
 .venv
 venv/
+
+# YOLO files
+*.pt
