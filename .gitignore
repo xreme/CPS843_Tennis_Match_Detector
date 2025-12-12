@@ -23,3 +23,6 @@ venvx/
 # YOLO files
 *.pt
 /yolo12n_openvino_model/
+
+#csv
+*.csv
