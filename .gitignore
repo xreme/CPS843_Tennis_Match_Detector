@@ -23,6 +23,7 @@ venvx/
 # YOLO files
 *.pt
 /yolo12n_openvino_model/
+models/tennis_ball_best_openvino_model/
 
 #csv
 *.csv
