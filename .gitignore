@@ -11,10 +11,15 @@ wheels/
 
 # Videos
 *.mp4
+*.avi
+*.mov
 
 # Virtual environments
 .venv
 venv/
+venv3.10/
+venvx/
 
 # YOLO files
 *.pt
+/yolo12n_openvino_model/
