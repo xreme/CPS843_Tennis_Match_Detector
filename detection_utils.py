@@ -62,8 +62,6 @@ class DetectionUtils():
         min_y = min(tl_y, tr_y)
         max_y = max(bl_y, br_y)
 
-        # --- BOUNDS CHECK FOR INTERNAL POINTS ---
-        # Points to check: 10, 11 (Service Line) and 12, 13 (Center Line)
         internal_indices = [10, 11, 12, 13]
         
         for idx in internal_indices:
@@ -72,13 +70,10 @@ class DetectionUtils():
             if not (min_x <= ix <= max_x and min_y <= iy <= max_y):
                 return False
 
-        # --- PERSPECTIVE SANITY CHECK ---
         # The bottom (near side) must be wider than the top (far side)
         if (br_x - bl_x) <= (tr_x - tl_x):
             return False
             
-        # --- MINIMUM AREA CHECK ---
-        # Prevents the "chest cluster" bug
         if (max_y - min_y) < 0.15: # Court must take up at least 15% of vertical screen
             return False
         

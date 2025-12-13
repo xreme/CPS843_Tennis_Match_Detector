@@ -42,6 +42,8 @@ class TrackingPipeline:
 
         ball_data_writer = CsvWriter(self.ball_csv_path)
         player_data_writer = CsvWriter(self.output_csv_path)
+        unified_data_writer = CsvWriter(self.output_filename)
+
         tracking_data = {} 
         frame_idx = 0
         video_writer = None
@@ -49,6 +51,7 @@ class TrackingPipeline:
         # setup csv files with headers
         ball_data_writer.write_data(["frame","timestamp", "ball_x", "ball_y","location(m)","vx","vy","speed"], None)
         player_data_writer.write_data(  ["frame", "p1_x", "p1_y", "p2_x", "p2_y"], None)
+        unified_data_writer.write_data(["frame","timestamp","players_detected","p1_x", "p1_y", "p2_x", "p2_y", "ball_x", "ball_y","ball_vx","ball_vy","ball_speed","court_detected"], None)
 
         with VideoFrameReader(self.video_path) as video_reader:
             self.ball_detector.set_image_dimensions(video_reader.width, video_reader.height)
@@ -65,6 +68,7 @@ class TrackingPipeline:
 
             player_data_buffer = []
             ball_data_buffer = []
+            unified_data_buffer = []
             analyst = None
 
             previous_speed = 0.0
@@ -90,10 +94,10 @@ class TrackingPipeline:
                     if analyst.found_court == False and court_keypoints is not None:
                         # set court corners for analyst
                         court_corners_std = [
-                            (court_keypoints[0], court_keypoints[1]),   # Top-Left
-                            (court_keypoints[2], court_keypoints[3]),   # Top-Right
-                            (court_keypoints[10], court_keypoints[11]), # Bottom-Left
-                            (court_keypoints[12], court_keypoints[13])  # Bottom-Right
+                            (court_keypoints[4*2], court_keypoints[4*2+1]), # Point 4
+                            (court_keypoints[6*2], court_keypoints[6*2+1]), # Point 6
+                            (court_keypoints[5*2], court_keypoints[5*2+1]), # Point 5
+                            (court_keypoints[7*2], court_keypoints[7*2+1])
                         ]
                         analyst.set_court_corners(court_corners_std)
                         analyst.found_court = True
@@ -114,7 +118,6 @@ class TrackingPipeline:
 
                 player_data_buffer.append([frame_idx, p1['px'], p1['py'], p2['px'], p2['py']])
 
-
                 ball_center = None
                 if 99 in ball_detections:
                     b = ball_detections[99]
@@ -129,10 +132,12 @@ class TrackingPipeline:
                     ball_x, ball_y = ball_center
                 ball_data_buffer.append([frame_idx,timestamp,ball_x, ball_y,analyst.transform_to_meters((ball_x,ball_y)),vx,vy,speed_kmh])
 
-                # --- Combine Data ---
-                # current_frame_detections = player_detections.copy()
-                # current_frame_detections.update(ball_detections)
-                # tracking_data[frame_idx] = current_frame_detections
+                unified_data_buffer.append([str(frame_idx), timestamp, len(active_players), 
+                                            p1['px'], p1['py'], 
+                                            p2['px'], p2['py'], 
+                                            ball_x, ball_y,
+                                            vx, vy, speed_kmh,
+                                            court_keypoints is not None])
 
                 if (speed_kmh > 0):
                     previous_speed = speed_kmh
@@ -147,11 +152,12 @@ class TrackingPipeline:
                 video_writer.write(annotated_frame)
 
                 if(frame_idx % 100 == 0 and frame_idx > 0):
-                    # Periodically write data to CSV to avoid large memory usage
                     ball_data_writer.append_data(ball_data_buffer)
                     player_data_writer.append_data(player_data_buffer)
+                    unified_data_writer.append_data(unified_data_buffer)
                     ball_data_buffer = []
                     player_data_buffer = []
+                    unified_data_buffer = []
                 
                 frame_idx += 1
 
@@ -168,5 +174,7 @@ class TrackingPipeline:
             ball_data_writer.append_data(ball_data_buffer)
         if player_data_buffer:
             player_data_writer.append_data(player_data_buffer)
+        if unified_data_buffer:
+            unified_data_writer.append_data(unified_data_buffer)
 
         print("Processing Complete.")

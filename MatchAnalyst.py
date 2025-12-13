@@ -24,8 +24,10 @@ class MatchAnalyst:
             court_corners_std = [
                 [0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]
             ]
+            print("Warning: No court corners provided, using default normalized corners.")
         else:
             self.found_court = True
+            print("Court corners provided, initializing transformation matrix.")
 
         self.video_corners = np.array(court_corners_std, dtype=np.float32)
         self.transformation_matrix, _ = cv2.findHomography(self.video_corners, self.real_world_corners)
@@ -33,6 +35,7 @@ class MatchAnalyst:
     def set_court_corners(self, court_corners):
         self.video_corners = np.array(court_corners, dtype=np.float32)
         self.transformation_matrix, _ = cv2.findHomography(self.video_corners, self.real_world_corners)
+        print("Court corners updated, transformation matrix recalculated.")
 
     def transform_to_meters(self, pos_normalized):
         if pos_normalized is None or pos_normalized[0] == 0:

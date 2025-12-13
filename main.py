@@ -1,11 +1,12 @@
 from platform import python_version
+from RallyAnalyzer import RallyAnalyzer
 from TrackingPipeline import TrackingPipeline
 
 if __name__ == "__main__":
     print("PYTHON VERSION:"+ python_version())
 
     # CONFIG
-    file_name = "sample5.mp4"
+    file_name = "sample2.mp4"
     video_path = f"input_videos/{file_name}"
 
     # player_model_path = "yolo12n.pt"
@@ -29,3 +30,6 @@ if __name__ == "__main__":
         output_video_path=output_video_path
     )
     pipeline.run_trackers()
+
+    analyzer = RallyAnalyzer(fps=60)
+    analyzer.analyze(output_filename, f"output/{file_name.strip('.')}rally_results.csv")
