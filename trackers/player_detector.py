@@ -10,6 +10,7 @@ class PlayerTracker:
             source=frame_img,
             classes=[0], # 0 means person class
             persist=True,
+            verbose=False
         )[0]
         
         player_detections = {}

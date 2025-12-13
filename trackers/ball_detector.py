@@ -11,7 +11,7 @@ class BallDetector:
         self.img_height = height
 
     def detect_frame(self, frame):
-        results = self.model.predict(frame, conf=0.15)[0] 
+        results = self.model.predict(frame, conf=0.15, verbose=False)[0] 
         ball_dict = {}
 
         for box in results.boxes:

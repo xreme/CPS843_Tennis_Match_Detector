@@ -1,15 +1,39 @@
 import csv
 import os
+import cv2
+from tqdm import tqdm
 from platform import python_version
 from frame_reader import VideoFrameReader
 from trackers.player_detector import PlayerTracker
 from trackers.ball_detector import BallDetector
-import cv2
+from trackers.court_line_detector import CourtLineDetector
 from ultralytics import YOLO
 
 # import player_detector_simple
 
-def draw_detections_on_frame(frame, player_results, ball_results):
+def draw_detections_on_frame(frame, player_results, ball_results, court_keypoints):
+    # --- Draw Court Points / Connecting Lines---
+    if court_keypoints is not None:
+        h, w = frame.shape[:2]
+        pts = []
+        for i in range(0, len(court_keypoints), 2):
+            x_pixel = int(court_keypoints[i] * w)
+            y_pixel = int(court_keypoints[i+1] * h)
+            pts.append((x_pixel, y_pixel))
+
+        court_lines = [
+            (0, 2), (1, 3), (0, 1), (2, 3),     
+            (4, 5), (6, 7), (8, 9),              
+            (10, 11), (12, 13)                   
+        ]
+        for p1, p2 in court_lines:
+            cv2.line(frame, pts[p1], pts[p2], (255, 255, 255), 3)
+
+        for i, pt in enumerate(pts):
+            cv2.circle(frame, pt, 4, (00, 0, 255), -1)
+            cv2.putText(frame, str(i), (pt[0]+5, pt[1]-5), 
+            cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
+
     # --- Draw Players ---
     if player_results.boxes is not None:
         boxes = player_results.boxes.xyxy.cpu().numpy().astype(int)
@@ -47,7 +71,6 @@ def draw_detections_on_frame(frame, player_results, ball_results):
             frame, label, (x1, y1 - 25), 
             cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2
         )
-        
     return frame
 
 
@@ -89,11 +112,16 @@ def run_trackers():
     player_model_path = "yolo12n_openvino_model" # for intel GPU
     # ball_model_path = "models/tennis_ball_best.pt"
     ball_model_path = "models/tennis_ball_best_openvino_model" # for intel GPU
+    court_detector = CourtLineDetector("models/keypoints_model_50.pth")
     output_filename = "combined_tracking_data_output.csv"
     output_video_path = "output_video_with_detections.mp4"
-    
     player_tracker = PlayerTracker(model=player_model_path)
     ball_detector = BallDetector(model=ball_model_path)
+    # --- End Config ---
+
+    cap = cv2.VideoCapture(video_path)
+    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    cap.release()
     
     tracking_data = {} 
     frame_idx = 0
@@ -115,18 +143,18 @@ def run_trackers():
         print(f"Starting process on video: {video_reader.frame_count} frames, {video_reader.width}x{video_reader.height}")
 
         # 2. Process frames
-        for frame_img in video_reader:
-            
-            # --- Track Players and Detect Ball ---
+        for frame_img in tqdm(video_reader, total=total_frames, desc="Processing Video", unit="frame"):
+            # --- Tracking ---
             player_detections, player_results = player_tracker.track_frame(frame_img)
             ball_detections, ball_results = ball_detector.detect_frame(frame_img)
+            court_keypoints = court_detector.predict(frame_img)
 
             # --- Combine Data ---
             current_frame_detections = player_detections.copy()
             current_frame_detections.update(ball_detections)
             tracking_data[frame_idx] = current_frame_detections
 
-            annotated_frame = draw_detections_on_frame(frame_img, player_results, ball_results)
+            annotated_frame = draw_detections_on_frame(frame_img, player_results, ball_results, court_keypoints)
             video_writer.write(annotated_frame)
             
             frame_idx += 1
