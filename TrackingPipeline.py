@@ -1,0 +1,151 @@
+import cv2
+import numpy as np
+import csv
+import os
+from detection_utils import DetectionUtils
+from tqdm import tqdm
+from MatchAnalyst import MatchAnalyst
+from frame_reader import VideoFrameReader
+from trackers.player_detector import PlayerTracker
+from trackers.ball_detector import BallDetector
+from trackers.court_line_detector import CourtLineDetector
+
+class TrackingPipeline:
+    def __init__(self, video_path="input_videos/sample1.mp4",
+                   player_model_path="yolo12n.pt",
+                   ball_model_path="models/tennis_ball_best.pt",
+                   court_model_path="models/keypoints_model_50.pth",
+                   output_filename="combined_tracking_data_output.csv",
+                   ball_csv_path="ball_tracking_data.csv",
+                   output_csv_path="player_positions.csv",
+                   output_video_path="output_video_with_detections.mp4"):
+        
+        self.video_path = video_path
+        self.player_model_path = player_model_path
+        self.ball_model_path = ball_model_path
+        self.output_filename = output_filename
+        self.ball_csv_path = ball_csv_path
+        self.output_csv_path = output_csv_path
+        self.output_video_path = output_video_path
+
+        self.player_tracker = PlayerTracker(model=player_model_path)
+        self.ball_detector = BallDetector(model=ball_model_path)
+        self.court_detector = CourtLineDetector(court_model_path)
+        
+    
+    def run_trackers(self):
+        cap = cv2.VideoCapture(self.video_path)
+        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        cap.release()
+
+        detect_utlils = DetectionUtils()
+        
+        tracking_data = {} 
+        frame_idx = 0
+        video_writer = None
+        
+        with VideoFrameReader(self.video_path) as video_reader:
+            self.ball_detector.set_image_dimensions(video_reader.width, video_reader.height)
+
+            fourcc = cv2.VideoWriter_fourcc(*'mp4v') 
+            video_writer = cv2.VideoWriter(
+                self.output_video_path, 
+                fourcc, 
+                video_reader.fps, 
+                (video_reader.width, video_reader.height)
+            )
+            
+            print(f"Starting process on video: {video_reader.frame_count} frames, {video_reader.width}x{video_reader.height, "FPS",video_reader.fps}")
+
+            player_data_buffer = []
+            ball_data_buffer = []
+            analyst = None
+
+            previous_speed = 0.0
+            # Process frames
+            for frame_img in tqdm(video_reader, total=total_frames, desc="Processing Video", unit="frame"):
+                # --- Tracking ---
+                player_detections, player_results = self.player_tracker.track_frame(frame_img)
+                ball_detections, ball_results = self.ball_detector.detect_frame(frame_img)
+                court_keypoints = self.court_detector.predict(frame_img)
+
+                # initalize analyst
+                if analyst is None and court_keypoints is not None:
+                    first_court_pts = court_keypoints
+                    # Format: [Top-Left, Top-Right, Bottom-Left, Bottom-Right]
+                    corners = [
+                        (first_court_pts[0], first_court_pts[1]), # 0
+                        (first_court_pts[2], first_court_pts[3]), # 1
+                        (first_court_pts[4], first_court_pts[5]), # 2
+                        (first_court_pts[6], first_court_pts[7])  # 3
+                    ]
+                    analyst = MatchAnalyst(video_reader.fps, corners)
+
+                timestamp = analyst.frame_to_time(frame_idx)
+
+                identified_players = detect_utlils.isolate_players(player_detections, court_keypoints, top_count=1, bottom_count=1) 
+
+                active_players = []
+                if identified_players["Player 1"]: active_players.append(identified_players["Player 1"][0]['id'])
+                if identified_players["Player 2"]: active_players.append(identified_players["Player 2"][0]['id'])
+
+                p1 = identified_players["Player 1"][0] if identified_players["Player 1"] else {'px': 0, 'py': 0}
+                p2 = identified_players["Player 2"][0] if identified_players["Player 2"] else {'px': 0, 'py': 0}
+
+                player_data_buffer.append([frame_idx, p1['px'], p1['py'], p2['px'], p2['py']])
+
+
+                ball_center = None
+                if 99 in ball_detections:
+                    b = ball_detections[99]
+                    ball_center = ((b[0]+b[2])/2, (b[1]+b[3])/2)
+                else:
+                    ball_x, ball_y = 0,0  # Default if ball is not found in this frame
+                    speed_kmh = 0
+
+                vx, vy, speed_kmh = analyst.calculate_advanced_ball_physics(ball_center)
+                
+                if ball_center is not None:
+                    ball_x, ball_y = ball_center
+                ball_data_buffer.append([frame_idx,timestamp,ball_x, ball_y,analyst.transform_to_meters((ball_x,ball_y)),speed_kmh])
+
+                # --- Combine Data ---
+                # current_frame_detections = player_detections.copy()
+                # current_frame_detections.update(ball_detections)
+                # tracking_data[frame_idx] = current_frame_detections
+
+                if (speed_kmh > 0):
+                    previous_speed = speed_kmh
+
+                annotated_frame = detect_utlils.draw_detections_on_frame(frame_img, 
+                                                        identified_players, 
+                                                        ball_results, 
+                                                        court_keypoints, 
+                                                        previous_speed, 
+                                                        timestamp
+                                                        )
+                video_writer.write(annotated_frame)
+                
+                frame_idx += 1
+
+        if video_writer:
+            video_writer.release()
+            print(f"Successfully exported video to: {os.path.abspath(self.output_video_path)}")
+
+        print(f"Tracking data collected for {frame_idx} frames.")
+        
+        # --- Export Results ---
+        # export_tracking_data_to_csv(tracking_data, output_filename)
+        print("Saving tracking data to CSV...")
+
+        with open(self.output_csv_path, mode='w', newline='') as f:
+            writer = csv.writer(f)
+            writer.writerow(["frame", "p1_x", "p1_y", "p2_x", "p2_y"]) # Header
+            writer.writerows(player_data_buffer) # Write all at once
+
+        with open(self.ball_csv_path, mode='w', newline='') as f:
+            writer = csv.writer(f)
+            writer.writerow(["frame","timestamp", "ball_x", "ball_y","location(m)","speed"]) # Header
+            writer.writerows(ball_data_buffer) # Write all at once
+
+        print("Processing Complete.")
