@@ -1,4 +1,5 @@
 import csv
+import math
 import os
 import cv2
 from tqdm import tqdm
@@ -8,8 +9,49 @@ from trackers.player_detector import PlayerTracker
 from trackers.ball_detector import BallDetector
 from trackers.court_line_detector import CourtLineDetector
 from ultralytics import YOLO
+import numpy as np
 
 # import player_detector_simple
+
+def euclidean_distance(pt1, pt2):
+    return math.sqrt((pt1[0] - pt2[0]) ** 2 + (pt1[1] - pt2[1]) ** 2)
+
+
+def isolate_players(player_detections, court_keypoints, top_count=1, bottom_count=1):
+    top_court_points = [0, 4, 6, 1, 8, 12, 9]
+    bottom_court_points = [10, 2, 5, 7, 3, 11, 13]
+
+    def get_center(indices):
+        xs = [court_keypoints[i*2] for i in indices]
+        ys = [court_keypoints[i*2+1] for i in indices]
+        return (np.mean(xs), np.mean(ys))
+    
+    player_data = []
+
+    for pid, coords in player_detections.items():
+        # Using feet (bottom-middle of box) for distance
+        px = (coords[0] + coords[2]) / 2
+        py = coords[3]
+        
+        dist_top = euclidean_distance((px, py), get_center(top_court_points))
+        dist_bottom = euclidean_distance((px, py), get_center(bottom_court_points))
+        
+        player_data.append({
+            'id': pid, 'coords': coords, 'px': px, 'py': py,
+            'dist_top': dist_top, 'dist_bottom': dist_bottom
+        })
+
+    bottom_side_candidates = sorted(player_data, key=lambda x: x['dist_bottom'])
+    final_p1s = bottom_side_candidates[:bottom_count]
+    p1_ids = [p['id'] for p in final_p1s]
+    top_side_candidates = [p for p in player_data if p['id'] not in p1_ids]
+    top_side_candidates.sort(key=lambda x: x['dist_top'])
+    final_p2s = top_side_candidates[:top_count]
+
+    return {"Player 1": final_p1s, "Player 2": final_p2s}
+    
+
+
 
 def draw_detections_on_frame(frame, player_results, ball_results, court_keypoints):
     # --- Draw Court Points / Connecting Lines---
@@ -35,22 +77,23 @@ def draw_detections_on_frame(frame, player_results, ball_results, court_keypoint
             cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
 
     # --- Draw Players ---
-    if player_results.boxes is not None:
-        boxes = player_results.boxes.xyxy.cpu().numpy().astype(int)
-        confs = player_results.boxes.conf.cpu().numpy()
-        track_ids = player_results.boxes.id.cpu().numpy().astype(int) if player_results.boxes.id is not None else [None] * len(boxes)
-        
-        for box, conf, track_id in zip(boxes, confs, track_ids):
-            x1, y1, x2, y2 = box
+    for side_label, players in player_results.items():
+        for p_data in players:
+            coords = p_data['coords'] 
             
-            cv2.rectangle(frame, (x1, y1), (x2, y2), (255, 0, 0), 2)
-            
-            label = f"P-ID:{track_id} Conf:{conf:.2f}" if track_id is not None else f"P Conf:{conf:.2f}"
-            
-            cv2.putText(
-                frame, label, (x1, y1 - 10), 
-                cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 0, 0), 2
+            x1, y1, x2, y2 = (
+                int(coords[0] * w), int(coords[1] * h), 
+                int(coords[2] * w), int(coords[3] * h)
             )
+
+            color = (255, 0, 0) if "Player 1" in side_label else (0, 255, 255)
+            
+            cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
+            
+            display_label = "P1" if "Player 1" in side_label else "P2"
+            cv2.putText(frame, display_label, (x1, y1 - 10), 
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2)
+        
 
     # --- Draw Ball ---
     if ball_results.boxes is not None and len(ball_results.boxes) > 0:
@@ -108,15 +151,22 @@ def run_trackers():
 
     # --- Config ---
     video_path = "input_videos/sample1.mp4"
+
     #player_model_path = "yolo12n.pt"
     player_model_path = "yolo12n_openvino_model" # for intel GPU
-    # ball_model_path = "models/tennis_ball_best.pt"
+
+    #ball_model_path = "models/tennis_ball_best.pt"
     ball_model_path = "models/tennis_ball_best_openvino_model" # for intel GPU
+
     court_detector = CourtLineDetector("models/keypoints_model_50.pth")
+
     output_filename = "combined_tracking_data_output.csv"
     output_video_path = "output_video_with_detections.mp4"
+    
     player_tracker = PlayerTracker(model=player_model_path)
     ball_detector = BallDetector(model=ball_model_path)
+
+    output_csv_path = "player_positions.csv"
     # --- End Config ---
 
     cap = cv2.VideoCapture(video_path)
@@ -142,19 +192,36 @@ def run_trackers():
         
         print(f"Starting process on video: {video_reader.frame_count} frames, {video_reader.width}x{video_reader.height}")
 
-        # 2. Process frames
+        with open(output_csv_path, mode='w', newline='') as file:
+            writer = csv.writer(file)
+            writer.writerow(["frame", "p1_x", "p1_y", "p2_x", "p2_y"])
+
+        # Process frames
         for frame_img in tqdm(video_reader, total=total_frames, desc="Processing Video", unit="frame"):
             # --- Tracking ---
             player_detections, player_results = player_tracker.track_frame(frame_img)
             ball_detections, ball_results = ball_detector.detect_frame(frame_img)
             court_keypoints = court_detector.predict(frame_img)
 
+            identified_players = isolate_players(player_detections, court_keypoints, top_count=1, bottom_count=1) 
+
+            active_players = []
+            if identified_players["Player 1"]: active_players.append(identified_players["Player 1"][0]['id'])
+            if identified_players["Player 2"]: active_players.append(identified_players["Player 2"][0]['id'])
+
+            p1 = identified_players["Player 1"][0] if identified_players["Player 1"] else {'px': 0, 'py': 0}
+            p2 = identified_players["Player 2"][0] if identified_players["Player 2"] else {'px': 0, 'py': 0}
+
+            with open(output_csv_path, mode='a', newline='') as f:
+                writer = csv.writer(f)
+                writer.writerow([frame_idx, p1['px'], p1['py'], p2['px'], p2['py']])
+
             # --- Combine Data ---
             current_frame_detections = player_detections.copy()
             current_frame_detections.update(ball_detections)
             tracking_data[frame_idx] = current_frame_detections
 
-            annotated_frame = draw_detections_on_frame(frame_img, player_results, ball_results, court_keypoints)
+            annotated_frame = draw_detections_on_frame(frame_img, identified_players, ball_results, court_keypoints)
             video_writer.write(annotated_frame)
             
             frame_idx += 1
