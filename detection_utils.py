@@ -44,10 +44,50 @@ class DetectionUtils():
 
         return {"Player 1": final_p1s, "Player 2": final_p2s}
     
+    def validate_court_keypoints_geometry(self, pts):
+        if pts is None or len(pts) < 28:
+            return False
+
+        get_pt = lambda i: (pts[i*2], pts[i*2+1])
+
+        # Outer Bounds (Doubles Corners)
+        tl_x, tl_y = get_pt(0) # Top-Left
+        tr_x, tr_y = get_pt(1) # Top-Right
+        bl_x, bl_y = get_pt(2) # Bottom-Left
+        br_x, br_y = get_pt(3) # Bottom-Right
+
+        # Define the bounding box of the outer court
+        min_x = min(tl_x, bl_x)
+        max_x = max(tr_x, br_x)
+        min_y = min(tl_y, tr_y)
+        max_y = max(bl_y, br_y)
+
+        # --- BOUNDS CHECK FOR INTERNAL POINTS ---
+        # Points to check: 10, 11 (Service Line) and 12, 13 (Center Line)
+        internal_indices = [10, 11, 12, 13]
+        
+        for idx in internal_indices:
+            ix, iy = get_pt(idx)
+            # If any internal point is outside the 0,1,2,3 box, the detection is invalid
+            if not (min_x <= ix <= max_x and min_y <= iy <= max_y):
+                return False
+
+        # --- PERSPECTIVE SANITY CHECK ---
+        # The bottom (near side) must be wider than the top (far side)
+        if (br_x - bl_x) <= (tr_x - tl_x):
+            return False
+            
+        # --- MINIMUM AREA CHECK ---
+        # Prevents the "chest cluster" bug
+        if (max_y - min_y) < 0.15: # Court must take up at least 15% of vertical screen
+            return False
+        
+        return True
+
     def draw_detections_on_frame(self, frame, player_results, ball_results, court_keypoints, speed=0, time_str="00:00"):
+        h, w = frame.shape[:2]
         # --- Draw Court Points / Connecting Lines---
-        if court_keypoints is not None:
-            h, w = frame.shape[:2]
+        if court_keypoints is not None and self.validate_court_keypoints_geometry(court_keypoints):
             pts = []
             for i in range(0, len(court_keypoints), 2):
                 x_pixel = int(court_keypoints[i] * w)
@@ -125,32 +165,3 @@ class DetectionUtils():
             cv2.circle(frame, ((box[0]+box[2])//2, (box[1]+box[3])//2), 5, (0, 255, 0), -1)
         return frame
 
-    def export_tracking_data_to_csv(self,tracking_data, output_filename):
-        fieldnames = [
-            'frame_index', 'track_id', 'x1_normalized', 
-            'y1_normalized', 'x2_normalized', 'y2_normalized'
-        ]
-        data_for_csv = []
-        
-        for frame_idx, frame_data in tracking_data.items():
-            for track_id, coords in frame_data.items():
-                row = {
-                    'frame_index': frame_idx,
-                    'track_id': track_id,
-                    'x1_normalized': coords[0],
-                    'y1_normalized': coords[1],
-                    'x2_normalized': coords[2],
-                    'y2_normalized': coords[3]
-                }
-                data_for_csv.append(row)
-
-        try:
-            with open(output_filename, 'w', newline='') as csvfile:
-                writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
-                writer.writeheader()
-                writer.writerows(data_for_csv)
-                
-            print(f"\nSuccessfully exported data to: {os.path.abspath(output_filename)}")
-
-        except IOError:
-            print(f"Error: Could not write to file {output_filename}")

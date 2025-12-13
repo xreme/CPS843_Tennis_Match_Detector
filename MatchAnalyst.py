@@ -6,31 +6,34 @@ import cv2
 
 
 class MatchAnalyst:
-    def __init__(self, fps, court_corners_std):
+    def __init__(self, fps, court_corners_std = None):
         self.fps = fps
-        self.last_ball_pos_meters = None
+        self.last_ball_posf_meters = None
         self.ball_pos_buffer = deque(maxlen=15)
 
         self.court_width_m = 8.23
         self.court_length_m = 23.77
 
-        print(court_corners_std)
+        self.found_court = False
         
-        # real_world_corners = np.array([
-        #     [0, 0],                         # Top-Left
-        #     [self.court_width_m, 0],        # Top-Right
-        #     [0, self.court_length_m],       # Bottom-Left
-        #     [self.court_width_m, self.court_length_m] # Bottom-Right
-        # ], dtype=np.float32)
-
-        real_world_corners = np.array([
+        self.real_world_corners = np.array([
             [0, 0], [8.23, 0], [0, 23.77], [8.23, 23.77]
         ], dtype=np.float32)
 
-        video_corners = np.array(court_corners_std, dtype=np.float32)
+        if court_corners_std is None:
+            court_corners_std = [
+                [0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]
+            ]
+        else:
+            self.found_court = True
 
-        self.transformation_matrix, _ = cv2.findHomography(video_corners, real_world_corners)
+        self.video_corners = np.array(court_corners_std, dtype=np.float32)
+        self.transformation_matrix, _ = cv2.findHomography(self.video_corners, self.real_world_corners)
         
+    def set_court_corners(self, court_corners):
+        self.video_corners = np.array(court_corners, dtype=np.float32)
+        self.transformation_matrix, _ = cv2.findHomography(self.video_corners, self.real_world_corners)
+
     def transform_to_meters(self, pos_normalized):
         if pos_normalized is None or pos_normalized[0] == 0:
             return None
