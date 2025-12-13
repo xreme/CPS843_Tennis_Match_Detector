@@ -2,6 +2,7 @@ import cv2
 import numpy as np
 import csv
 import os
+from CSVWriter import CsvWriter
 from detection_utils import DetectionUtils
 from tqdm import tqdm
 from MatchAnalyst import MatchAnalyst
@@ -37,13 +38,18 @@ class TrackingPipeline:
         cap = cv2.VideoCapture(self.video_path)
         total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
         cap.release()
-
         detect_utlils = DetectionUtils()
-        
+
+        ball_data_writer = CsvWriter(self.ball_csv_path)
+        plaer_data_writer = CsvWriter(self.output_csv_path)
         tracking_data = {} 
         frame_idx = 0
         video_writer = None
-        
+
+        # setup csv files with headers
+        ball_data_writer.write_data(["frame","timestamp", "ball_x", "ball_y","location(m)]","vx","vy","speed"], None)
+        plaer_data_writer.write_data(  ["frame", "p1_x", "p1_y", "p2_x", "p2_y"], None)
+
         with VideoFrameReader(self.video_path) as video_reader:
             self.ball_detector.set_image_dimensions(video_reader.width, video_reader.height)
 
@@ -62,6 +68,7 @@ class TrackingPipeline:
             analyst = None
 
             previous_speed = 0.0
+
             # Process frames
             for frame_img in tqdm(video_reader, total=total_frames, desc="Processing Video", unit="frame"):
                 # --- Tracking ---
@@ -107,7 +114,7 @@ class TrackingPipeline:
                 
                 if ball_center is not None:
                     ball_x, ball_y = ball_center
-                ball_data_buffer.append([frame_idx,timestamp,ball_x, ball_y,analyst.transform_to_meters((ball_x,ball_y)),speed_kmh])
+                ball_data_buffer.append([frame_idx,timestamp,ball_x, ball_y,analyst.transform_to_meters((ball_x,ball_y)),vx,vy,speed_kmh])
 
                 # --- Combine Data ---
                 # current_frame_detections = player_detections.copy()
@@ -125,6 +132,13 @@ class TrackingPipeline:
                                                         timestamp
                                                         )
                 video_writer.write(annotated_frame)
+
+                if(frame_idx % 100 == 0 and frame_idx > 0):
+                    # Periodically write data to CSV to avoid large memory usage
+                    ball_data_writer.append_data(ball_data_buffer)
+                    plaer_data_writer.append_data(player_data_buffer)
+                    ball_data_buffer = []
+                    player_data_buffer = []
                 
                 frame_idx += 1
 
@@ -137,15 +151,9 @@ class TrackingPipeline:
         # --- Export Results ---
         # export_tracking_data_to_csv(tracking_data, output_filename)
         print("Saving tracking data to CSV...")
-
-        with open(self.output_csv_path, mode='w', newline='') as f:
-            writer = csv.writer(f)
-            writer.writerow(["frame", "p1_x", "p1_y", "p2_x", "p2_y"]) # Header
-            writer.writerows(player_data_buffer) # Write all at once
-
-        with open(self.ball_csv_path, mode='w', newline='') as f:
-            writer = csv.writer(f)
-            writer.writerow(["frame","timestamp", "ball_x", "ball_y","location(m)","speed"]) # Header
-            writer.writerows(ball_data_buffer) # Write all at once
+        if ball_data_buffer:
+            ball_data_writer.append_data(ball_data_buffer)
+        if player_data_buffer:
+            plaer_data_writer.append_data(player_data_buffer)
 
         print("Processing Complete.")

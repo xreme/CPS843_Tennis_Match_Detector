@@ -5,13 +5,13 @@ if __name__ == "__main__":
     print("PYTHON VERSION:"+ python_version())
 
     # CONFIG
-    video_path = "input_videos/sample2.mp4"
+    video_path = "input_videos/sample1.mp4"
 
-    player_model_path = "yolo12n.pt"
-    #player_model_path = "yolo12n_openvino_model" # for intel GPU
+    # player_model_path = "yolo12n.pt"
+    player_model_path = "yolo12n_openvino_model" # for intel GPU
 
-    ball_model_path = "models/tennis_ball_best.pt"
-    #ball_model_path = "models/tennis_ball_best_openvino_model" # for intel GPU
+    # ball_model_path = "models/tennis_ball_best.pt"
+    ball_model_path = "models/tennis_ball_best_openvino_model" # for intel GPU
 
     output_filename = "combined_tracking_data_output.csv"
     ball_csv_path = "ball_tracking_data.csv"
