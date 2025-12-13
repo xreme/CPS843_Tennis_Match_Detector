@@ -161,12 +161,13 @@ def run_trackers():
     court_detector = CourtLineDetector("models/keypoints_model_50.pth")
 
     output_filename = "combined_tracking_data_output.csv"
+    ball_csv_path = "ball_tracking_data.csv"
+    output_csv_path = "player_positions.csv"
     output_video_path = "output_video_with_detections.mp4"
     
     player_tracker = PlayerTracker(model=player_model_path)
     ball_detector = BallDetector(model=ball_model_path)
 
-    output_csv_path = "player_positions.csv"
     # --- End Config ---
 
     cap = cv2.VideoCapture(video_path)
@@ -190,11 +191,14 @@ def run_trackers():
             (video_reader.width, video_reader.height)
         )
         
-        print(f"Starting process on video: {video_reader.frame_count} frames, {video_reader.width}x{video_reader.height}")
+        print(f"Starting process on video: {video_reader.frame_count} frames, {video_reader.width}x{video_reader.height, "FPS",video_reader.fps}")
 
         with open(output_csv_path, mode='w', newline='') as file:
             writer = csv.writer(file)
             writer.writerow(["frame", "p1_x", "p1_y", "p2_x", "p2_y"])
+        with open(ball_csv_path, mode='w', newline='') as f:
+            writer = csv.writer(f)
+            writer.writerow(["frame", "ball_x", "ball_y"])
 
         # Process frames
         for frame_img in tqdm(video_reader, total=total_frames, desc="Processing Video", unit="frame"):
@@ -216,10 +220,22 @@ def run_trackers():
                 writer = csv.writer(f)
                 writer.writerow([frame_idx, p1['px'], p1['py'], p2['px'], p2['py']])
 
+
+            if (99 in ball_detections):
+                b_coords = ball_detections[99]
+                ball_x = (b_coords[0] + b_coords[2]) / 2
+                ball_y = (b_coords[1] + b_coords[3]) / 2
+            else:
+                ball_x, ball_y = 0, 0 # Default if ball is not found in this frame
+
+            with open(ball_csv_path, mode='a', newline='') as f:
+                writer = csv.writer(f)
+                writer.writerow([frame_idx, ball_x, ball_y])
+
             # --- Combine Data ---
-            current_frame_detections = player_detections.copy()
-            current_frame_detections.update(ball_detections)
-            tracking_data[frame_idx] = current_frame_detections
+            # current_frame_detections = player_detections.copy()
+            # current_frame_detections.update(ball_detections)
+            # tracking_data[frame_idx] = current_frame_detections
 
             annotated_frame = draw_detections_on_frame(frame_img, identified_players, ball_results, court_keypoints)
             video_writer.write(annotated_frame)
@@ -233,7 +249,7 @@ def run_trackers():
     print(f"Tracking data collected for {frame_idx} frames.")
     
     # --- Export Results ---
-    export_tracking_data_to_csv(tracking_data, output_filename)
+    # export_tracking_data_to_csv(tracking_data, output_filename)
 
 if __name__ == "__main__":
     print("PYTHON VERSION:"+ python_version())
