@@ -5,8 +5,8 @@ from TrackingPipeline import TrackingPipeline
 if __name__ == "__main__":
     print("PYTHON VERSION:"+ python_version())
 
-    # CONFIG
-    file_name = "sample2.mp4"
+    # CONFIG ------------------------------------------------
+    file_name = "sample8.mp4"
     video_path = f"input_videos/{file_name}"
 
     # player_model_path = "yolo12n.pt"
@@ -29,7 +29,10 @@ if __name__ == "__main__":
         output_csv_path=output_csv_path,
         output_video_path=output_video_path
     )
+    #-----------------------------------------------------------
+    
     pipeline.run_trackers()
 
     analyzer = RallyAnalyzer(fps=60)
     analyzer.analyze(output_filename, f"output/{file_name.strip('.')}rally_results.csv")
+    analyzer.extract_rally_segments(f"output/{file_name.strip('.')}rally_results.csv", f"output/{file_name.strip('.')}rally_results_segments.csv")
