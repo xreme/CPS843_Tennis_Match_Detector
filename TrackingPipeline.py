@@ -48,6 +48,10 @@ class TrackingPipeline:
         frame_idx = 0
         video_writer = None
 
+        ball_detection_count = 0
+        player_detection_count = 0
+        court_detection_count = 0
+
         # setup csv files with headers
         ball_data_writer.write_data(["frame","timestamp", "ball_x", "ball_y","location(m)","vx","vy","speed"], None)
         player_data_writer.write_data(  ["frame", "p1_x", "p1_y", "p2_x", "p2_y"], None)
@@ -84,6 +88,7 @@ class TrackingPipeline:
                 if current_keypoints is not None:
                     last_valid_court = current_keypoints
                     court_keypoints = current_keypoints
+                    court_detection_count += 1
                 else:
                     court_keypoints = None
 
@@ -113,6 +118,9 @@ class TrackingPipeline:
                 if identified_players["Player 1"]: active_players.append(identified_players["Player 1"][0]['id'])
                 if identified_players["Player 2"]: active_players.append(identified_players["Player 2"][0]['id'])
 
+                if len(active_players) == 2:
+                    player_detection_count +=1
+
                 p1 = identified_players["Player 1"][0] if identified_players["Player 1"] else {'px': 0, 'py': 0}
                 p2 = identified_players["Player 2"][0] if identified_players["Player 2"] else {'px': 0, 'py': 0}
 
@@ -122,6 +130,7 @@ class TrackingPipeline:
                 if 99 in ball_detections:
                     b = ball_detections[99]
                     ball_center = ((b[0]+b[2])/2, (b[1]+b[3])/2)
+                    ball_detection_count +=1
                 else:
                     ball_x, ball_y = 0,0  # Default if ball is not found in this frame
                     speed_kmh = 0
@@ -165,7 +174,11 @@ class TrackingPipeline:
             video_writer.release()
             print(f"Successfully exported video to: {os.path.abspath(self.output_video_path)}")
 
+        print("____________________________________")
         print(f"Tracking data collected for {frame_idx} frames.")
+        print(f"Court Detected in {court_detection_count}/{frame_idx} frames.")
+        print(f"Players Detected in {player_detection_count}/{frame_idx} frames.")
+        print(f"Ball Detected in {ball_detection_count}/{frame_idx} frames")
         
         # --- Export Results ---
         # export_tracking_data_to_csv(tracking_data, output_filename)

@@ -6,14 +6,14 @@ if __name__ == "__main__":
     print("PYTHON VERSION:"+ python_version())
 
     # CONFIG ------------------------------------------------
-    file_name = "sample8.mp4"
+    file_name = "sample1.mp4"
     video_path = f"input_videos/{file_name}"
 
-    # player_model_path = "yolo12n.pt"
-    player_model_path = "yolo12n_openvino_model" # for intel GPU
+    player_model_path = "yolo12n.pt"
+    # player_model_path = "yolo12n_openvino_model" # for Intel hardware
 
-    # ball_model_path = "models/tennis_ball_best.pt"
-    ball_model_path = "models/tennis_ball_best_openvino_model" # for intel GPU
+    ball_model_path = "models/tennis_ball_best.pt"
+    # ball_model_path = "models/tennis_ball_best_openvino_model" # for Intel hardware
 
     output_filename = f"output/{file_name.strip(".")}_combined_tracking_data_output.csv"
     ball_csv_path = f"output/{file_name.strip(".")}_ball_tracking_data.csv"
