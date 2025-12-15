@@ -9,10 +9,11 @@ wheels/
 # Mac files
 .DS_Store
 
-# Videos
+# Media
 *.mp4
 *.avi
 *.mov
+*.png
 
 # Virtual environments
 .venv
